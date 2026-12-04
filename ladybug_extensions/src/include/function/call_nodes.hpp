@@ -8,6 +8,7 @@ namespace loern_extension {
 
 struct IsArithmeticFunction {
     static constexpr const char* name = "is_arithmetic";
+    
     static function::function_set getFunctionSet();
 };
 

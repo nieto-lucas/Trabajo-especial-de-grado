@@ -20,7 +20,7 @@ static constexpr const char* PROPERTY = "NAME";
 
 struct IsArithmeticOp {
     static void operation(string_t& input, bool& result) {
-        const auto s = input.getAsString();
+        const auto s = input.getAsStringView();
         result = s == "<operator>.addition" ||
                  s == "<operator>.subtraction" ||
                  s == "<operator>.multiplication" ||
@@ -33,6 +33,7 @@ static std::unique_ptr<FunctionBindData> bindFunc(
     const ScalarBindFuncInput& input
 ) {
     const auto& nodeType = input.arguments[0]->getDataType();
+    
     auto idx = StructType::getFieldIdx(nodeType, PROPERTY);
     if (idx == INVALID_STRUCT_FIELD_IDX) {
         throw BinderException(
@@ -42,6 +43,7 @@ static std::unique_ptr<FunctionBindData> bindFunc(
     }
     std::vector<LogicalType> paramTypes;
     paramTypes.push_back(nodeType.copy());
+    
     return std::make_unique<FunctionBindData>(
         std::move(paramTypes), 
         LogicalType::BOOL()
@@ -59,6 +61,7 @@ static void execFunc(
 ) {
     auto idx = StructType::getFieldIdx(params[0]->dataType, PROPERTY);
     auto nameVector = StructVector::getFieldVector(params[0].get(), idx);
+    
     UnaryFunctionExecutor::execute<string_t, bool, IsArithmeticOp>(
         *nameVector,
         paramSelVectors[0],

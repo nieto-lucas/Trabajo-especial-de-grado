@@ -2,9 +2,14 @@
 
 #include <deque>
 #include <array>
+#include <atomic>
+#include <cstdint>
 #include <vector>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "catalog/catalog.h"
 #include "catalog/catalog_entry/node_table_catalog_entry.h"
@@ -43,48 +48,102 @@ using graph_rel_info_map_t =
  * Estado de un BFS reanudable desde un source. La misma estructura sirve para 
  * recorrer relaciones FWD o BWD.
 */
-struct ReachState {
+struct BfsProgress {
     internal_id_set_t seen;
     std::deque<nodeID_t> frontier;
+};
+
+/* 
+ * Estado incremental de un BFS. Las consultas que solo leen resultados ya
+ * calculados pueden compartir el lock, una expansion necesita acceso exclusivo.
+*/
+struct SharedSearch {
+    std::shared_mutex mutex;
+    BfsProgress progress;
+    std::atomic<bool> exhausted{false};
+
+    explicit SharedSearch(nodeID_t src) {
+        progress.seen.insert(src);
+        progress.frontier.push_back(src);
+    }
+};
+
+/* 
+ * Registro de busquedas compartido por las copias de `ReachBindData`.
+ * Las lecturas concurrentes no se bloquean entre si, el lock exclusivo se
+ * usa solo para insertar un nodo `src` nuevo.
+*/
+struct CacheSearch {
+    std::shared_mutex mutex;
+    internal_id_map_t<std::shared_ptr<SharedSearch>> fwdSearches;
+    internal_id_map_t<std::shared_ptr<SharedSearch>> bwdSearches;
+
+    // Devuelve un puntero no propietario.
+    SharedSearch* getOrCreate(const nodeID_t& src, bool backward) {
+        auto& cache = backward ? bwdSearches : fwdSearches;
+        {
+            std::shared_lock readLock{mutex};
+            auto it = cache.find(src);
+            if (it != cache.end()) {
+                return it->second.get();
+            }
+        }
+
+        std::unique_lock writeLock{mutex};
+        auto [it, inserted] = cache.try_emplace(src);
+        if (inserted) {
+            it->second = std::make_shared<SharedSearch>(src);
+        }
+
+        return it->second.get();
+    }
 };
 
 struct ReachBindData final : public FunctionBindData {
     main::ClientContext* ctx;
     // Se arma una vez en bind, cada copia crea su OnDiskGraph a partir de él.
     graph::NativeGraphEntry graphEntry;
+    
     // Estado propio de cada copia (no se comparten entre evaluadores/hilos) 
     std::unique_ptr<graph::OnDiskGraph> graph;
-    // Índices de metadatos: una entrada por coneión entre tablas
+    // Índices de metadatos, una entrada por conexión entre tablas
     graph_rel_info_map_t fwdRelInfos;
     graph_rel_info_map_t bwdRelInfos;
     // Scan states por tabla y dirección
     scan_state_map_t fwdScanStates;
     scan_state_map_t bwdScanStates;
-    // Cache incremental de BFS, indexada por el nodo inicial
-    internal_id_map_t<ReachState> fwdReachCache;
-    internal_id_map_t<ReachState> bwdReachCache;
+
+    // Cache incremental de BFS, compartida entre las copias de bind data.
+    std::shared_ptr<CacheSearch> cacheSearch;
+    // Referencias no propietarias a busqueadas ya obtenidos. Son locales
+    // a esta copia, asi que no requiren lock.
+    internal_id_map_t<SharedSearch*> fwdSearchRefs;
+    internal_id_map_t<SharedSearch*> bwdSearchRefs;
 
     ReachBindData(
-        std::vector<LogicalType> params, 
+        std::vector<LogicalType> params,
         main::ClientContext* ctx,
-        graph::NativeGraphEntry entry
+        graph::NativeGraphEntry entry,
+        std::shared_ptr<CacheSearch> cacheSearch = nullptr
     ):
-        FunctionBindData{std::move(params), LogicalType::BOOL()}, 
+        FunctionBindData{std::move(params), LogicalType::BOOL()},
         ctx{ctx},
-        graphEntry{std::move(entry)} {}
+        graphEntry{std::move(entry)},
+        cacheSearch{cacheSearch ? std::move(cacheSearch)
+                               : std::make_shared<CacheSearch>()} {}
 
     std::unique_ptr<FunctionBindData> copy() const override {
         return std::make_unique<ReachBindData>(
-            LogicalType::copy(paramTypes), ctx, graphEntry.copy()
+            LogicalType::copy(paramTypes), ctx, graphEntry.copy(), cacheSearch
         );
     }
 
     /*
-     * Construye ambos índices recorriendo NativeGraphEntry una sola vez.
-     * No se utiliza OnDiskGraph::getRelInfos() porque ese método filtra
-     * únicamente por srcTableID. La información de cada conexión está
-     * disponible en RelGroupCatalogEntry::getRelEntryInfos().
-     */
+     * Construye ambos índices recorriendo `NativeGraphEntry` una sola vez.
+     * No se utiliza `OnDiskGraph::getRelInfos()` porque ese método filtra
+     * únicamente por `srcTableID`. La información de cada conexión está
+     * disponible en `RelGroupCatalogEntry::getRelEntryInfos()`.
+    */
     void initRelInfoIndexes() {
         if (!fwdRelInfos.empty() || !bwdRelInfos.empty()) {
             return;
@@ -128,7 +187,7 @@ struct ReachBindData final : public FunctionBindData {
     }
 
     // Scan states para cada tabla en la dirección solicitada.
-    auto& statesFor(table_id_t tableID, const bool backward) {
+    auto& statesFor(table_id_t tableID, bool backward) {
         auto& stateCache = backward ? bwdScanStates : fwdScanStates;
         auto& relInfoIndex = backward ? bwdRelInfos : fwdRelInfos;
 
@@ -160,34 +219,49 @@ struct ReachBindData final : public FunctionBindData {
         return states;
     }
 
-    /*
-     * Calcula si un nodo `src` alcanza a otro `dst` por medio de un camino
-     * de relaciones de flujo de datos entrantes o salientes. Exapande el BFS 
-     * solo hasta encontrar dst, conservando el estado parcial intermedio para 
-     * consultas posteriores desde el mismo src
+    /**
+     * Obtiene la referencia local. Solo el primer acceso de cada `src` en 
+     * esta copia necesita consultar `cacheSearch`.
     */
-    bool bfs(nodeID_t src, nodeID_t dst, const bool backward = false) {
-        auto& cache = backward ? bwdReachCache : fwdReachCache;
-        auto [it, inserted] = cache.try_emplace(src);
-        auto& state = it->second;
-        auto& seen = state.seen;
-        auto& frontier = state.frontier;
-
-        if (inserted) {
-            seen.insert(src);
-            frontier.push_back(src);
+    SharedSearch* searchFor(const nodeID_t& src, bool backward) {
+        auto& refs = backward ? bwdSearchRefs : fwdSearchRefs;
+        
+        auto it = refs.find(src);
+        if (it != refs.end()) {
+            return it->second;
         }
+
+        auto* search = cacheSearch->getOrCreate(src, backward);
+        refs.emplace(src, search);
+        return search;
+    }
+
+    /*
+     * Continua el BFS de `search` hasta encontrar `dst` o agotar `frontier`,
+     * conservando el avance parcial para consultas posteriores.
+    */
+    bool bfs(SharedSearch& search, const nodeID_t& dst, bool backward) {
+        // Estado propio de esta copia, no necesita ir en la sección critica
+        initGraph();
+        
+        std::unique_lock<std::shared_mutex> searchWriteLock{search.mutex};
+        
+        auto& seen = search.progress.seen;
+        auto& frontier = search.progress.frontier;
+        // Otro worker pudo haber avanzado o agotado el BFS mientras esperabamos
         if (seen.contains(dst)) {
             return true;
         }
+        if (search.exhausted.load(std::memory_order_acquire)) {
+            return false;
+        }
 
-        initGraph();
         while (!frontier.empty()) {
             auto node = frontier.front();
             frontier.pop_front();
 
             for (auto& scanState : statesFor(node.tableID, backward)) {
-                auto edges = backward 
+                auto edges = backward
                     ? graph->scanBwd(node, *scanState)
                     : graph->scanFwd(node, *scanState);
 
@@ -199,35 +273,65 @@ struct ReachBindData final : public FunctionBindData {
                     });
                 }
             }
+
             if (seen.contains(dst)) {
                 return true;
             }
         }
+        search.exhausted.store(true, std::memory_order_release);
         return false;
+    }
+
+    /*
+     * Calcula si `src` alcanza a `dst` por relaciones de flujo de datos
+     * salientes (o entrantes con `backward`). Los resultados ya conocidos se
+     * resuelven sin expandir.
+    */
+    bool reaches(
+        const nodeID_t& src, const nodeID_t& dst, 
+        bool backward = false
+    ) {
+        auto* search = searchFor(src, backward);
+        // BFS agotado, como seen es inmutable se consulta sin lock
+        if (search->exhausted.load(std::memory_order_acquire)) {
+            return search->progress.seen.contains(dst);
+        }
+        // Para resultados positivos encontrados antes de agotar el BFS
+        {
+            std::shared_lock<std::shared_mutex> searchReadLock{search->mutex};
+
+            if (search->progress.seen.contains(dst)) {
+                return true;
+            }
+            if (search->exhausted.load(std::memory_order_acquire)) {
+                return false;
+            }
+        }
+        return bfs(*search, dst, backward);
     }
 };
 
 struct ReachOpFwd {
     static void operation(
-        internalID_t& src, 
-        internalID_t& sink, 
+        nodeID_t& src, 
+        nodeID_t& sink, 
         uint8_t& result, 
         void* dataPtr
     ) {
         auto* bd = static_cast<ReachBindData*>(dataPtr);
-        result = bd->bfs(src, sink, false);
+        result = bd->reaches(src, sink, false);
     }
 };
 
 struct ReachOpBwd {
     static void operation(
-        internalID_t& sink, 
-        internalID_t& src, 
+        nodeID_t& sink, 
+        nodeID_t& src, 
         uint8_t& result, 
         void* dataPtr
     ) {
         auto* bd = static_cast<ReachBindData*>(dataPtr);
-        result = bd->bfs(sink, src, true);
+        result = bd->reaches(sink, src, true);
     }
 };
 
@@ -241,7 +345,7 @@ struct ReachWrapper {
         OP::operation(left, right, result, dataPtr);
     }
 
-    // Variante usada por BinaryFunctionExecutor::select (ruta rápida de WHERE).
+    // Variante usada por `BinaryFunctionExecutor::select`
     template<typename L, typename R, typename OP>
     static void operation(
         L& left, R& right, uint8_t& result, 
@@ -285,8 +389,7 @@ static std::unique_ptr<FunctionBindData> bindFunc(
     );
 }
 
-
-static ValueVector& getIdVector(const std::shared_ptr<ValueVector>& vec) {
+static inline ValueVector& getIdVector(const std::shared_ptr<ValueVector>& vec) {
     if (vec->dataType.getLogicalTypeID() == LogicalTypeID::NODE) {
         auto idx = StructType::getFieldIdx(vec->dataType, InternalKeyword::ID);
         return *StructVector::getFieldVector(vec.get(), idx);
@@ -303,7 +406,7 @@ static void execFunc(
     void* dataPtr
 ) {
     BinaryFunctionExecutor::executeSwitch
-    <internalID_t, internalID_t, uint8_t, OP, ReachWrapper>(
+    <nodeID_t, nodeID_t, uint8_t, OP, ReachWrapper>(
         getIdVector(params[0]), sel[0], 
         getIdVector(params[1]), sel[1], 
         result, resultSel,
@@ -317,14 +420,13 @@ static bool selectFunc(
     SelectionVector& selVector,
     void* dataPtr
 ) {
-    auto result = BinaryFunctionExecutor::select
-        <internalID_t, internalID_t, OP, ReachWrapper>(
+    return BinaryFunctionExecutor::select
+        <nodeID_t, nodeID_t, OP, ReachWrapper>(
             getIdVector(params[0]), 
             getIdVector(params[1]), 
             selVector, 
             dataPtr
     );
-    return result;
 }
 
 template<typename OP>
