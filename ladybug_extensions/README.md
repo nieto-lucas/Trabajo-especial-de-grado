@@ -27,7 +27,8 @@ ladybug_extensions/
 │       ├── call_nodes.test
 │       └── reachable_by.test
 │  
-├── run_e2e.sh 
+├── run_e2e.sh
+├── Makefile 
 └── CMakeLists.txt
 ```
 
@@ -38,23 +39,22 @@ ladybug_extensions/
 Desde el directorio actual ejecutar:
 
 ```bash
-cmake -S . build
-cmake --build build
+make install-ext
 ```
 
-Esto genera un binario en el subdirectorio `./build/lib` llamado `loern.lbug_extension`
+Esto genera un binario en el directorio `~/.lbug/extension` llamado `loern.lbug_extension`
 
 ### 2) En una base de datos ya creada ejecutar:
 
 ```cypher
-LOAD EXTENSION 'ruta/a/este/directorio/build/lib/loern.lbug_extension';
+LOAD EXTENSION '~/.lbug/extension/loern.lbug_extension';
 ```
 
 Esto debería generar:
 
 | result</br>STRING                                                                           |
 |---------------------------------------------------------------------------------------------|
-| Extension: ruta/a/este/directorio/build/lib/loern.lbug_extension has been loaded.           |
+| Extension: ~/.lbug/extension/loern.lbug_extension has been loaded.                          |
 
 Las extensiones en LadyBug DB están ligadas al ciclo de vida de la sesión activa, fuera de ella debe volver a cargarse en cada ocasión
 
@@ -195,7 +195,7 @@ make test-build NUM_THREADS=$(nproc)
 En el directorio actual correr los tests utilizando el siguiente script con la ruta 
 
 ```bash
-./run_e2e ruta/a/ladybug-test-build-dir ruta/a/loern.lbug_extension [all|call_nodes|reachable_by]
+./run_e2e ruta/a/ladybug-test-build-dir ~/.lbug/extension/loern.lbug_extension [all|call_nodes|reachable_by]
 ```
 
 > *Utilizar `-h` o `--h` para más información sobre opciones de ejecución*
@@ -253,7 +253,7 @@ La implementación también utiliza una caché compartida (`CacheSearch`) para c
 * Cada worker mantiene sus propias estructuras de acceso al grafo y estados de lectura.
 * La información de alcanzabilidad reutilizable se conserva en una estructura compartida.
 
-La idea es consultar la información de alcanzabilidad compartida antes de realizar nuevas expansiones para evitar recorridos redundantes sin compartir directamente estructuras que no son thread-safe. La distribución de las estructuras utilizadas es la siguiente:
+La idea es consultar la información compartida antes de realizar nuevas expansiones para evitar recorridos redundantes sin compartir directamente estructuras que no son thread-safe. La distribución de las estructuras utilizadas es la siguiente:
 
 | Estado | Compartido | Por thread |
 |---|:---:|:---:|
