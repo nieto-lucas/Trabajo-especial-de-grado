@@ -1,0 +1,182 @@
+-DATASET CSV empty
+
+-- 
+
+-DEFINE_STATEMENT_BLOCK setup_reachability [
+-STATEMENT LOAD EXTENSION '@LOERN_EXTENSION_PATH@';
+---- ok
+-BATCH_STATEMENTS <FILE>:loern/setup_reachability_db.cypher
+---- ok
+]
+
+-DEFINE_STATEMENT_BLOCK setup_reachability_no_rels [
+-STATEMENT LOAD EXTENSION '@LOERN_EXTENSION_PATH@';
+---- ok
+-STATEMENT 
+CREATE NODE TABLE CALL_NODE(ID INT64 PRIMARY KEY);
+CREATE REL TABLE FLOW_REL(FROM CALL_NODE TO CALL_NODE);
+CREATE (:CALL_NODE {ID:1}), (:CALL_NODE {ID:2});
+MATCH (a:CALL_NODE {ID:1}), (b:CALL_NODE {ID:2}) CREATE (a)-[:FLOW_REL]->(b);
+---- ok
+---- ok
+---- ok
+---- ok
+]
+
+-CASE ReachabilityProjection
+
+-INSERT_STATEMENT_BLOCK setup_reachability
+
+-LOG Comprueba execFunc de reachable_by y reachable_by_bwd
+-CHECK_ORDER
+-STATEMENT
+MATCH (src), (sink)
+WHERE
+    (src.ID=1 AND sink.ID=6) OR
+    (src.ID=2 AND sink.ID=4) OR
+    (src.ID=2 AND sink.ID=5) OR 
+    (src.ID=5 AND sink.ID=5) OR
+    (src.ID=10 AND sink.ID=12) OR
+    (src.ID=10 AND sink.ID=13)
+RETURN src.ID, sink.ID,
+    reachable_by(src, sink),
+    reachable_by(sink, src),
+    reachable_by_bwd(sink, src), 
+    reachable_by_bwd(src, sink)
+ORDER BY src.ID ASC, sink.ID ASC; 
+---- 6
+1|6|False|False|False|False
+2|4|True|True|True|True
+2|5|True|False|True|False
+5|5|True|True|True|True
+10|12|True|True|True|True
+10|13|True|False|True|False
+
+-CASE ReachabilityFilters
+
+-INSERT_STATEMENT_BLOCK setup_reachability
+
+-LOG Comprueba selecFunc de reachable_by funciona
+-CHECK_ORDER
+-STATEMENT
+MATCH (src), (sink)
+WHERE (
+    (src.ID=1 AND sink.ID=6)
+    OR (src.ID=2 AND sink.ID=4)
+    OR (src.ID=2 AND sink.ID=5) 
+    OR (src.ID=5 AND sink.ID=5)
+    OR (src.ID=10 AND sink.ID=12)
+    OR (src.ID=10 AND sink.ID=13)
+    ) AND reachable_by(src, sink)
+RETURN src.ID, sink.ID 
+ORDER BY src.ID ASC, sink.ID ASC;
+---- 5
+2|4
+2|5
+5|5
+10|12
+10|13
+
+-LOG Comprueba selecFunc de reachable_by_bwd funciona
+-CHECK_ORDER
+-STATEMENT
+MATCH (src), (sink)
+WHERE (
+    (src.ID=1 AND sink.ID=6)
+    OR (src.ID=2 AND sink.ID=4)
+    OR (src.ID=2 AND sink.ID=5) 
+    OR (src.ID=5 AND sink.ID=5)
+    OR (src.ID=10 AND sink.ID=12)
+    OR (src.ID=10 AND sink.ID=13)
+    ) AND reachable_by_bwd(sink, src)
+RETURN src.ID, sink.ID
+ORDER BY src.ID ASC, sink.ID ASC;
+---- 5
+2|4
+2|5
+5|5
+10|12
+10|13
+
+-CASE ReachabilityCorrectness
+
+-INSERT_STATEMENT_BLOCK setup_reachability
+
+-LOG Comprueba correctitud de recorridos forward con clausula WHERE
+-STATEMENT 
+MATCH (src), (sink)
+WITH src, sink, reachable_by(src, sink) AS got, (
+    src.ID=sink.ID
+    OR EXISTS {
+        MATCH (src)-[r:REACHING_DEF|RET_TO_CALL|ARG_TO_PARAM *SHORTEST]->(sink)
+        HINT (src JOIN r) JOIN sink
+    }
+) AS expected
+WHERE got IS NULL OR expected IS NULL OR got <> expected
+RETURN src.ID, sink.ID;
+---- 0
+
+-LOG Comprueba correctitud de recorridos backward con clausula WHERE
+-STATEMENT 
+MATCH (src), (sink)
+WITH src, sink, reachable_by_bwd(sink, src) AS got, (
+    src.ID=sink.ID
+    OR EXISTS {
+        MATCH (src)-[r:REACHING_DEF|RET_TO_CALL|ARG_TO_PARAM *SHORTEST]->(sink)
+        HINT src JOIN (r JOIN sink)
+    }
+) AS expected
+WHERE got IS NULL OR expected IS NULL OR got <> expected
+RETURN src.ID, sink.ID;
+---- 0
+
+-LOG Comprueba correctitud entre reachable_by y reachable_by_fwd (alias)
+-STATEMENT
+MATCH (src), (sink)
+WHERE reachable_by(src, sink) <> reachable_by_fwd(src, sink)
+RETURN src.ID, sink.ID;
+---- 0
+
+-LOG Comprueba correctitud entre uso de NODE e INERNAL_ID
+-STATEMENT
+MATCH (src), (sink)
+WHERE reachable_by(src, sink) <> reachable_by(id(src), id(sink))
+RETURN src.ID, sink.ID;
+---- 0
+
+-STATEMENT
+MATCH (src), (sink)
+WHERE reachable_by_bwd(sink, src) <> reachable_by_bwd(id(sink), id(src))
+RETURN src.ID, sink.ID;
+---- 0
+
+-LOG Comprueba correctitud entre reachable_by y reachable_by_bwd
+-STATEMENT
+MATCH (src), (sink)
+WHERE reachable_by(src, sink) <> reachable_by_bwd(sink, src)
+RETURN src.ID, sink.ID;
+---- 0
+
+-CASE ReachableByBinding
+
+-INSERT_STATEMENT_BLOCK setup_reachability_no_rels
+
+-LOG Comprueba el error de binding en RETURN con reachable_by
+-STATEMENT MATCH (src), (sink) RETURN reachable_by(src, sink);
+---- error
+Binder exception: reachable_by. No existe ninguna de las tablas REACHING_DEF, ARG_TO_PARAM, RET_TO_CALL
+
+-LOG Comprueba el error de binding en WHERE con reachable_by 
+-STATEMENT MATCH (src), (sink) WHERE reachable_by(src, sink) RETURN src.ID, sink.ID;
+---- error
+Binder exception: reachable_by. No existe ninguna de las tablas REACHING_DEF, ARG_TO_PARAM, RET_TO_CALL
+
+-LOG Comprueba el error de binding en RETURN con reachable_by_bwd
+-STATEMENT MATCH (src), (sink) RETURN reachable_by_bwd(sink, src);
+---- error
+Binder exception: reachable_by. No existe ninguna de las tablas REACHING_DEF, ARG_TO_PARAM, RET_TO_CALL
+
+-LOG Comprueba el error de binding en WHERE con reachable_by_bwd
+-STATEMENT MATCH (src), (sink) WHERE reachable_by_bwd(sink, src) RETURN src.ID, sink.ID;
+---- error
+Binder exception: reachable_by. No existe ninguna de las tablas REACHING_DEF, ARG_TO_PARAM, RET_TO_CALL

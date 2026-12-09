@@ -374,7 +374,7 @@ static std::unique_ptr<FunctionBindData> bindFunc(
     }
     if (rels.empty()) {
         throw BinderException(
-            "reachable_by: no existe ninguna de las tablas "
+            "reachable_by. No existe ninguna de las tablas "
             "REACHING_DEF, ARG_TO_PARAM, RET_TO_CALL"
         );
     }

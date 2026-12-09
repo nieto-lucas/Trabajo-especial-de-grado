@@ -1,0 +1,232 @@
+-DATASET CSV empty
+
+--
+
+-DEFINE_STATEMENT_BLOCK setup_call_nodes [
+-STATEMENT LOAD EXTENSION '@LOERN_EXTENSION_PATH@';
+---- ok
+-BATCH_STATEMENTS <FILE>:loern/setup_call_nodes_db.cypher
+---- ok
+]
+
+-DEFINE_STATEMENT_BLOCK setup_call_nodes_no_name [
+-STATEMENT LOAD EXTENSION '@LOERN_EXTENSION_PATH@';
+---- ok
+-STATEMENT CREATE NODE TABLE CALL_NODE (ID INT64 PRIMARY KEY);
+---- ok
+-STATEMENT CREATE (:CALL_NODE {ID: 1})
+---- ok
+]
+
+-CASE CallNodesProjection
+
+-INSERT_STATEMENT_BLOCK setup_call_nodes
+
+-LOG Comprueba execFunc de los cuatro predicados
+-CHECK_ORDER
+-STATEMENT 
+MATCH (n:CALL_NODE)
+RETURN 
+    n.ID,
+    n.NAME,
+    coalesce(is_arithmetic(n), false),
+    coalesce(is_assignment(n), false),
+    coalesce(is_array_access(n), false),
+    coalesce(is_field_access(n), false)
+ORDER BY n.ID;
+---- 32
+1|<operator>.addition|True|False|False|False
+2|<operator>.subtraction|True|False|False|False
+3|<operator>.division|True|False|False|False
+4|<operator>.multiplication|True|False|False|False
+5|<operator>.exponentiation|True|False|False|False
+6|<operator>.modulo|True|False|False|False
+7|<operator>.assignmentDivision|True|True|False|False
+8|<operator>.assignmentExponentiation|True|True|False|False
+9|<operator>.assignmentPlus|True|True|False|False
+10|<operator>.assignmentMinus|True|True|False|False
+11|<operator>.assignmentModulo|True|True|False|False
+12|<operator>.assignmentMultiplication|True|True|False|False
+13|<operator>.preIncrement|True|True|False|False
+14|<operator>.preDecrement|True|True|False|False
+15|<operator>.postIncrement|True|True|False|False
+16|<operator>.postDecrement|True|True|False|False
+17|<operator>.assignment|False|True|False|False
+18|<operator>.assignmentOr|False|True|False|False
+19|<operator>.assignmentAnd|False|True|False|False
+20|<operator>.assignmentXor|False|True|False|False
+21|<operator>.assignmentArithmeticShiftRight|False|True|False|False
+22|<operator>.assignmentLogicalShiftRight|False|True|False|False
+23|<operator>.assignmentShiftLeft|False|True|False|False
+24|<operator>.computedMemberAccess|False|False|True|False
+25|<operator>.indirectComputedMemberAccess|False|False|True|False
+26|<operator>.indexAccess|False|False|True|False
+27|<operator>.indirectIndexAccess|False|False|True|False
+28|<operator>.fieldAccess|False|False|False|True
+29|<operator>.indirectFieldAccess|False|False|False|True
+30|<operator>.logicalNot|False|False|False|False
+31|getenv|False|False|False|False
+32||False|False|False|False
+
+-CASE CallNodesFilters
+
+-INSERT_STATEMENT_BLOCK setup_call_nodes
+
+-LOG Comprueba si WHERE con is_arithmetic funciona
+-CHECK_ORDER
+-STATEMENT MATCH (n:CALL_NODE) WHERE is_arithmetic(n) RETURN n.ID;
+---- 16
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+
+-LOG Comprueba si WHERE con is_assignment funciona
+-CHECK_ORDER
+-STATEMENT MATCH (n:CALL_NODE) WHERE is_assignment(n) RETURN n.ID;
+---- 17
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+
+-LOG Comprueba si WHERE con is_array_access funciona
+-CHECK_ORDER
+-STATEMENT MATCH (n:CALL_NODE) WHERE is_array_access(n) RETURN n.ID;
+---- 4
+24
+25
+26
+27
+
+-LOG Comprueba si WHERE con is_field_access funciona
+-CHECK_ORDER
+-STATEMENT 
+MATCH (n:CALL_NODE) WHERE is_field_access(n) RETURN n.ID;
+---- 2
+28
+29
+
+-CASE CallNodesExpresions
+
+-INSERT_STATEMENT_BLOCK setup_call_nodes
+
+# Se usan nodos representativos de cada tipo de operadores
+# 7 -> '<operato>.assignmentDivision' (asignación y aritmetico)
+# 17 -> '<operator>.assign' (asignación)
+# 24 -> '<operator>.computedMemberAccess' (acceso a array)
+# 28 -> '<operator>.fieldAccess' (acceso a campo)
+# 30 -> '<operator>.logicalNot' (no pertenece a niguno de los 4 predicados)
+
+-LOG Comprueba el uso de los 4 predicados en AND, OR, NOT 
+-CHECK_ORDER
+-STATEMENT 
+MATCH (n:CALL_NODE)
+WHERE n.ID IN [7, 17, 24, 28, 30]
+RETURN n.ID,
+    (is_arithmetic(n) AND is_assignment(n)) AS assign_and_arithmetic,
+    (is_arithmetic(n) OR is_array_access(n)) AS arithmetic_or_array,
+    (NOT is_field_access(n)) AS not_field,
+    (is_assignment(n) AND NOT is_arithmetic(n)) AS assign_only
+ORDER BY n.ID;
+---- 5
+7|True|True|True|False
+17|False|False|True|True
+24|False|True|True|False
+28|False|False|False|False
+30|False|False|True|False
+
+-LOG Comprueba el uso de los 4 predicados en CASE
+-CHECK_ORDER
+-STATEMENT 
+MATCH (n:CALL_NODE)
+WHERE n.ID IN [7, 17, 24, 28, 30]
+RETURN 
+    n.ID,
+    CASE
+        WHEN is_arithmetic(n) AND is_assignment(n)
+            THEN 'arithmetic_and_assign'
+        WHEN is_assignment(n)
+            THEN 'assign'
+        WHEN is_array_access(n)
+            THEN 'array'
+        WHEN is_field_access(n)
+            THEN 'field'
+        ELSE 'other'
+        END AS category
+ORDER BY n.ID;
+---- 5
+7|arithmetic_and_assign
+17|assign
+24|array
+28|field
+30|other
+
+-CASE CallNodesBinding
+
+-INSERT_STATEMENT_BLOCK setup_call_nodes_no_name
+
+-LOG Comprueba el error de binding en RETURN con is_arithmetic
+-STATEMENT MATCH (n:CALL_NODE) RETURN is_arithmetic(n);
+---- error
+Binder exception: requiere un nodo con propiedad NAME
+
+-LOG Comprueba el error de binding en WHERE con is_arithmetic
+-STATEMENT MATCH (n:CALL_NODE) WHERE is_arithmetic(n) RETURN n.ID;
+---- error
+Binder exception: requiere un nodo con propiedad NAME
+
+-LOG Comprueba el error de binding en RETURN con is_assignment
+-STATEMENT MATCH (n:CALL_NODE) RETURN is_assignment(n);
+---- error
+Binder exception: requiere un nodo con propiedad NAME
+
+-LOG Comprueba el error de binding en WHERE con is_assignment
+-STATEMENT MATCH (n:CALL_NODE) WHERE is_assignment(n) RETURN n.ID;
+---- error
+Binder exception: requiere un nodo con propiedad NAME
+
+-LOG Comprueba el error de binding en RETURN con is_array_access
+-STATEMENT MATCH (n:CALL_NODE) RETURN is_array_access(n);
+---- error
+Binder exception: requiere un nodo con propiedad NAME
+
+-LOG Comprueba el error de binding en WHERE con is_array_access
+-STATEMENT MATCH (n:CALL_NODE) WHERE is_array_access(n) RETURN n.ID;
+---- error
+Binder exception: requiere un nodo con propiedad NAME
+
+-LOG Comprueba el error de binding en RETURN con is_field_access
+-STATEMENT MATCH (n:CALL_NODE) RETURN is_field_access(n);
+---- error
+Binder exception: requiere un nodo con propiedad NAME
+
+-LOG Comprueba el error de binding en WHERE con is_field_access
+-STATEMENT MATCH (n:CALL_NODE) WHERE is_field_access(n) RETURN n.ID;
+---- error
+Binder exception: requiere un nodo con propiedad NAME

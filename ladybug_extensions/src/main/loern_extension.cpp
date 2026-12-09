@@ -11,10 +11,16 @@ using namespace extension;
 
 void LoernExtension::load(main::ClientContext* context) {
     auto& db = *context->getDatabase();
+    // Funciones sobre `NODE_CALL`s
     ExtensionUtils::addScalarFunc<IsArithmeticFunction>(db);
+    ExtensionUtils::addScalarFunc<IsAssignmentFunction>(db);
+    ExtensionUtils::addScalarFunc<IsArrayAccessFunction>(db);
+    ExtensionUtils::addScalarFunc<IsFieldAccessFunction>(db);
+
+    // Funciones tipo `reachableBy`
     ExtensionUtils::addScalarFunc<ReachableByFunction>(db);
     ExtensionUtils::addScalarFuncAlias<ReachableByFwdFunction>(db);
-    ExtensionUtils::addScalarFunc<ReachableByBwdFunction>(db);
+    ExtensionUtils::addScalarFunc<ReachableByBwdFunction>(db); 
 }
 
 } // namespace loern_extension

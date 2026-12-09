@@ -12,5 +12,23 @@ struct IsArithmeticFunction {
     static function::function_set getFunctionSet();
 };
 
+struct IsAssignmentFunction {
+    static constexpr const char* name = "is_assignment";
+    
+    static function::function_set getFunctionSet();
+};
+
+struct IsArrayAccessFunction {
+    static constexpr const char* name = "is_array_access";
+    
+    static function::function_set getFunctionSet();
+};
+
+struct IsFieldAccessFunction {
+    static constexpr const char* name = "is_field_access";
+    
+    static function::function_set getFunctionSet();
+};
+
 } // namespace loern_extension
 } // namespace lbug
