@@ -5,7 +5,7 @@ set -Eeuo pipefail
 # y una extensión Loern ya compilada.
 #
 # Uso:
-#   run_tests.sh <ladybug-test-build-dir> <loern-build-dir> [all|call_nodes|reachable_by]
+#   run_tests.sh <ladybug-test-build-dir> <loern-extension-path> [all|call_nodes|reachable_by]
 #
 # Ejemplo:
 #   run_tests.sh /ruta/a/ladybug/test-build ./loern-build reachable_by
@@ -13,7 +13,7 @@ set -Eeuo pipefail
 usage() {
     cat <<USAGE
 Uso:
-  $(basename "$0") <ladybug-test-build-dir> <loern.lbug_extension> [all|call_nodes|reachable_by]
+  $(basename "$0") <ladybug-test-build-dir> <loern-extension-path> [all|call_nodes|reachable_by]
 
 Opciones:
   -v, --verbose           Muestra la salida completa del runner e2e
@@ -22,7 +22,7 @@ Opciones:
 Argumentos:
   ladybug-test-build-dir  Directorio build de Ladybug que contiene e2e_test.
                           Comunmente: <ladybug>/build/relwithdebinfo
-  loern.lbug_extension    Extensión Loern existente.
+  loern-extension-path    Extensión Loern existente.
   test                    Selección de test opcional (default: all).
 
 El script no configura o compila ninguno de los dos proyectos. Solamente copia

@@ -1,5 +1,5 @@
-// bench_reachable.sc
-// Uso: joern --script bench_reachable.sc --param cpgFile=/ruta/cpg.bin
+// get_env_to_strcpy.sc
+// Uso: joern --script get_env_to_strcpy.sc --param cpgFile=/ruta/cpg.bin
 @main def exec(cpgFile: String, warmup: Int = 2, runs: Int = 10): Unit = {
   importCpg(cpgFile)
 
@@ -21,6 +21,7 @@
   val hotMs = hot.map(_._1).sorted
 
   println(
-    s"""{"cold_ms": $coldMs, "hot_ms": [${hotMs.mkString(", ")}], "median_ms": ${hotMs(hotMs.size / 2)}, "results": $coldN}"""
+    s"""{"cold_ms": $coldMs, "hot_ms": [${hotMs.mkString(", ")}], 
+    "median_ms": ${hotMs(hotMs.size / 2)}, "results": $coldN}"""
   )
 }

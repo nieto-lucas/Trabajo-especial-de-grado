@@ -7,7 +7,6 @@ Este directorio posee scripts para poder realizar cargar en un base de datos Neo
 - Python >= 3.13
 - Joern >= 4 (requerido para `compare_queries`)
 - recomendado: Java >= 21 (usado en los comandos `joern`, `joern-parse` y `joern-export`)
-- opcional: C++ >= 20 (se necesita si se quiere cargar la extensión de LadyBug DB)
 
 ## Configuración:
 

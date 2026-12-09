@@ -2,6 +2,11 @@
 
 Este directorio posee archivos para extender Cypher en LadyBug DB, por medio de funciones escritas en C++.
 
+## Requerimientos previos:
+
+- C++ >= 20
+- Ladybug 23.1 (para compatibilidad ABI con la extensión)
+
 ## Organización de la extensión:
 
 ```
@@ -182,7 +187,7 @@ Los tests e2e realizados utilizan el framework para testing de Ladybug DB. Para 
 
 ### 1) Compilar la buid para tests:
 
-En el directorio con la copia de Ladybug ejecutar la siguiente regla:
+En el directorio root de Ladybug ejecutar la siguiente regla:
 
 ```bash
 make test-build NUM_THREADS=$(nproc)
@@ -192,19 +197,19 @@ make test-build NUM_THREADS=$(nproc)
 
 ### 3) Correr `run_e2e`:
 
-En el directorio actual correr los tests utilizando el siguiente script con la ruta 
+En el directorio actual correr los tests utilizando el siguiente script:
 
 ```bash
 ./run_e2e ruta/a/ladybug-test-build-dir ~/.lbug/extension/loern.lbug_extension [all|call_nodes|reachable_by]
 ```
 
-> *Utilizar `-h` o `--h` para más información sobre opciones de ejecución*
+> *Utilizar `-h` o `--h` para más información sobre opciones*
 
 ## Detalles de implementación:
 
 ### Tipos de funciones:
 
-La API C++ de Ladybug le provee al usuario una forma de definir funciones. Existen tres tipos principales de funciones:
+La API C++ de Ladybug le provee al usuario una forma de definir funciones. Existen tres tipos principales:
 
 * Funciones escalares ([scalar_function.h](https://github.com/LadybugDB/ladybug/blob/cd850bd87b835afa1db5a3c3c34d91bc0acd459c/src/include/function/scalar_function.h))
 * Funciones de agregación ([aggregate_function.h](https://github.com/LadybugDB/ladybug/blob/cd850bd87b835afa1db5a3c3c34d91bc0acd459c/src/include/function/aggregate_function.h))
@@ -215,7 +220,7 @@ La API C++ de Ladybug le provee al usuario una forma de definir funciones. Exist
 |------------|--------|------------|----------------|
 | Entrada    | Valores | Conjunto de valores | Argumentos |
 | Salida     | Un valor por entrada | Un resultado por grupo | Conjunto de filas |
-| Estado acumulado  | No estándar | Sí | Depende de la implementación |
+| Estado acumulado  | No estándar | Sí | No estándar |
 | Estado por thread | Bind data | Estado de agregación | Local state |
 | Estado compartido | No estándar | No estándar | Shared state |
 | ¿ Puede generar filas nuevas ? | No | No, reduce filas | Sí |
@@ -235,7 +240,7 @@ Estos mecanismos reciben un tipo que representa la operación a ejecutar y esper
 
 Para la alcanzabilidad, el recorrido del grafo requiere información adicional que no está disponible únicamente en los argumentos. Por eso se utiliza una estructura `ReachBindData` que hereda de `FunctionBindData` y almacena los datos necesarios para acceder al grafo y administrar las busquedas.
 
-`ReachBindData` utiliza información obtenida durante el bind de la consulta para construir una representación del grafo y detectar errores antes de. En particular, intervienen dos estructuras:
+`ReachBindData` utiliza información obtenida durante el bind de la consulta para construir una representación del grafo y detectar errores antes de la ejecución. En particular, intervienen dos estructuras:
 
 * `graph::NativeGraphEntry`: descripción del grafo a nivel de tablas, que contiene la información necesaria para acceder a los nodos y las relaciones.
 * `graph::OnDiskGraph`: proporciona los mecanismos de acceso a los datos del grafo durante la ejecución. 
@@ -266,7 +271,7 @@ La idea es consultar la información compartida antes de realizar nuevas expansi
 
 ### Limitaciones:
 
-- En el archivo [join_hash_table.cpp](https://github.com/LadybugDB/ladybug/blob/main/src/processor/operator/hash_join/join_hash_table.cpp), se especifica un comportamiento donde se descartan resultados luego de un `HASH_JOIN_PROBE` si alguno de los valores utilizados cómo clave es `NULL`. El problema aparece cuando una query utiliza una correlación dentro de un `EXISTS`. En ese contexto, los nodos pueden representarse utilizando todas sus propiedades como claves, en lugar de solo usar solo indentificadores internos (`._ID`) y etiquetas (`._LABEL`). 
+- En el archivo [join_hash_table.cpp](https://github.com/LadybugDB/ladybug/blob/main/src/processor/operator/hash_join/join_hash_table.cpp), se especifica un comportamiento donde se descartan resultados luego de un `HASH_JOIN_BUILD` si alguno de los valores utilizados cómo clave es `NULL`. El problema aparece cuando una query utiliza una correlación dentro de un `EXISTS`. En ese contexto, los nodos pueden representarse utilizando todas sus propiedades como claves, en lugar de solo usar solo indentificadores internos (`._ID`). 
 
     Como consecuencia, si uno de los nodos tiene alguna propiedad con valor `NULL`, las funciones `reachable_by` y `reachable_by_bwd` pueden provocar que la queries no generen filas aunque exista un camino entre los nodos. Para tratar esto, se ofrecen versiones de la funciones que admiten argumentos de tipo `INTERNAL_ID`, esto funciona pues `id` es una función escalar que reescribe un nodo por su propiedad `._ID` durante el bind.
 
@@ -277,7 +282,7 @@ La idea es consultar la información compartida antes de realizar nuevas expansi
     MATCH (fa:CALL_NODE {id: 30064771073})    
     WHERE EXISTS {
         MATCH (m:METHOD)-[:CONTAINS]->(fa),
-            (m)-[:AST]->(mr:METHOD_RETURN)
+              (m)-[:AST]->(mr:METHOD_RETURN)
         WHERE reachable_by(fa, mr)
     }
     RETURN fa.id;
@@ -292,7 +297,7 @@ La idea es consultar la información compartida antes de realizar nuevas expansi
     MATCH (fa:CALL_NODE {id: 30064771073})    
     WHERE EXISTS {
         MATCH (m:METHOD)-[:CONTAINS]->(fa),
-            (m)-[:AST]->(mr:METHOD_RETURN)
+              (m)-[:AST]->(mr:METHOD_RETURN)
         WHERE reachable_by(id(fa), id(mr))
     }
     RETURN fa.id;

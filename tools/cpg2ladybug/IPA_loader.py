@@ -1,8 +1,6 @@
 """Carga relaciones para el análisis interprocedural (IPA)"""
 import ladybug as lb
 
-# Propiedades default para crear tablas de nodos necesarias
-DEFAULT_PROP = "`id` INT64, PRIMARY KEY(`id`)"
 
 ARGUMENT_NODE_TYPES = ["LITERAL", "IDENTIFIER", "CALL_NODE"]
 
