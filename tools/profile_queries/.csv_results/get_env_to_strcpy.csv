@@ -1,2 +1,0 @@
-query_name,records_produced,runs,mean_ms,median_ms,stdev_ms,min_ms,max_ms,times_ms
-get_env_to_strcpy_bwd_loern,1024,5,108.0498,109.381,5.98263459522642,101.923,116.529,109.381;102.66;109.756;101.923;116.529

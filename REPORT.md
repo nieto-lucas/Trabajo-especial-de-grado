@@ -6,7 +6,7 @@ Las comparaciones entre Joern, Ladybug y las diferentes versiones de Loern se re
 
 </br>
 
-$$
+```math
 \begin{align*}
 
 &\text{Speedup (S): } \; T_1 /T_N \\
@@ -18,7 +18,7 @@ $$
 & N: \text{ número de threads } 
 
 \end{align*}
-$$
+```
 
 ### **Queries**
 

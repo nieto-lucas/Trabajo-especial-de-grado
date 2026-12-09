@@ -13,4 +13,6 @@ tools/cpg2ladybug/.cpg_export
 # Base de datos de grafo CPG generadas con joern-parse
 .cpgs
 
+uv.lock
+
 ladybug_extensions/build*/
