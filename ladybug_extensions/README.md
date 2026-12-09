@@ -35,7 +35,7 @@ ladybug_extensions/
 
 ### 1) Compilar la extensión:
 
-Desde el directorio actual ejecutar
+Desde el directorio actual ejecutar:
 
 ```bash
 cmake -S . build
@@ -202,10 +202,6 @@ En el directorio actual correr los tests utilizando el siguiente script con la r
 
 ## Detalles de implementación:
 
-Se utilizó la API C++ de Ladybug que provee al usuario una forma de definir funciones. Para explicar la extensión es necesario saber el pipeline de compilación y ejecución de una query en Ladybug.
-
-[images/imagen]
-
 ### Tipos de funciones:
 
 La API C++ de Ladybug le provee al usuario una forma de definir funciones. Existen tres tipos principales de funciones:
@@ -256,7 +252,6 @@ La implementación también utiliza una caché compartida (`CacheSearch`) para c
 
 * Cada worker mantiene sus propias estructuras de acceso al grafo y estados de lectura.
 * La información de alcanzabilidad reutilizable se conserva en una estructura compartida.
-* Las búsquedas pueden consultar esa información antes de realizar nuevas expansiones.
 
 La idea es consultar la información de alcanzabilidad compartida antes de realizar nuevas expansiones para evitar recorridos redundantes sin compartir directamente estructuras que no son thread-safe. La distribución de las estructuras utilizadas es la siguiente:
 
@@ -271,11 +266,11 @@ La idea es consultar la información de alcanzabilidad compartida antes de reali
 
 ### Limitaciones:
 
-- En el archivo [join_hash_table.cpp](https://github.com/LadybugDB/ladybug/blob/main/src/processor/operator/hash_join/join_hash_table.cpp), se especifica un comportamiento donde se descartan resultados luego de un `HASH_JOIN_PROBE` si alguno de los valores utilizados cómo calve es `NULL`. El problema aparece cuando una query utiliza una correlación dentro de un `EXISTS`. En ese contexto, los nodos pueden representan utilizando todas sus propiedades como claves, en lugar de solo usar solo indentificadores internos (`._ID`) y etiquetas (`._LABEL`). 
+- En el archivo [join_hash_table.cpp](https://github.com/LadybugDB/ladybug/blob/main/src/processor/operator/hash_join/join_hash_table.cpp), se especifica un comportamiento donde se descartan resultados luego de un `HASH_JOIN_PROBE` si alguno de los valores utilizados cómo clave es `NULL`. El problema aparece cuando una query utiliza una correlación dentro de un `EXISTS`. En ese contexto, los nodos pueden representarse utilizando todas sus propiedades como claves, en lugar de solo usar solo indentificadores internos (`._ID`) y etiquetas (`._LABEL`). 
 
-    Como consecuencia, si uno de los nodos tiene alguna propiedad con valor NULL, las funciones `reachable_by` y `reachable_by_bwd` pueden provocar que la queries no generen filas aunque exista un camino entre los nodos. Para tratar esto, se ofrecen versiones de la funciones que admiten argumentos de tipo `INTERNAL_ID`, esto funciona pues `id` no es una función escalar que reescribe un nodo por su propiedad `._ID` durante el bind.
+    Como consecuencia, si uno de los nodos tiene alguna propiedad con valor `NULL`, las funciones `reachable_by` y `reachable_by_bwd` pueden provocar que la queries no generen filas aunque exista un camino entre los nodos. Para tratar esto, se ofrecen versiones de la funciones que admiten argumentos de tipo `INTERNAL_ID`, esto funciona pues `id` es una función escalar que reescribe un nodo por su propiedad `._ID` durante el bind.
 
-    Esto puede verse si se usa `cpg2ladybug` con un cpg Joern del archivo [free_field_no_reassign.c](../cypher_analysis/joern_schema/free_field_no_reassign/free_field_no_reassign.c)
+    Esto puede verse si se usa `cpg2ladybug` con un CPG Joern del archivo [free_field_no_reassign.c](../cypher_analysis/joern_schema/free_field_no_reassign/free_field_no_reassign.c)
 
     **Bug:**
     ```cypher
@@ -307,11 +302,11 @@ La idea es consultar la información de alcanzabilidad compartida antes de reali
     | 30064771073 |
 
 
-- Dependiendo del plan de ejecución, una consulta puede distribuir entre distintos workers las combinaciones de nodos que deben evaluarse. Si varios workers reciben evaluaciones relacionadas con un mismo nodo de origen, pueden terminar repitiendo expansiones que otro worker/thread ya realizó. Esto puede perjudicar especialmente a un sentido de recorrido cuando el plan de ejecución distribuye sus nodos de inicio de manera poco favorable para la reutilización de resultados. 
+- Dependiendo del plan de ejecución, una consulta puede distribuir entre distintos workers las combinaciones de nodos que deben evaluarse. Si varios workers reciben evaluaciones relacionadas con un mismo nodo de origen, pueden terminar repitiendo expansiones que otro worker ya realizó. Esto puede perjudicar especialmente a un sentido de recorrido cuando el plan de ejecución distribuye sus nodos de inicio de manera poco favorable para la reutilización de resultados. 
 
-    El problema no esta necesariamente en el algoritmo BFS, sino en la relación entre la partición de trabajo realizada por el motor y la posibilidad de reutilizar el progreso de las búsquedas. Por ese motivo, se incorporó una cache compartida que permitiera aprovechar el trabajo entre workers/threads.
+    El problema no esta necesariamente en el algoritmo BFS, sino en la relación entre la partición de trabajo realizada por el motor y la posibilidad de reutilizar el progreso de las búsquedas. Por ese motivo, se incorporó una cache compartida que permitiera aprovechar el trabajo entre workers.
 
-- Actualmente, no existe una versión generica de `UnaryFunctionExecutor::select` que funcione cómo ruta rápida de ejecución para filtros de predicados, en su lugar se utiliza `UnaryFunctionExecutor::executeSwitch` para casos donde no es necesario materializar los resultados.
+- Actualmente, no existe una versión generica de `UnaryFunctionExecutor::select` que funcione cómo ruta rápida de ejecución para filtros de predicados, en su lugar se utiliza `UnaryFunctionExecutor::executeSwitch` para casos donde no es necesario materializar resultados.
 
 - Las funciones escalares siguen la semántica de valores `NULL` de Cypher y Ladybug. Cuándo un argumento o propiedad necesaria para evaluar el predicado es `NULL`, el resultado será `NULL` en lugar de `False`, con la excepción de los operadores `IS NULL` e `IS NOT NULL` que reciben un tratamiento especial. Esto no afecta a los filtros `WHERE`, pero si se necesita que el resultado sea explicitamente `False` ante un valor `NULL`, se puede utilizar `coalesce` de la siguiente forma:
 

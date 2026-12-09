@@ -1,0 +1,1 @@
+../../../../cypher_analysis/joern_schema/get_env_to_strcpy/get_env_to_strcpy_no_loern.cypher

@@ -5,12 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tesis_tools"
 version = "0.1.0"
+requires-python = ">=3.13"
 dependencies = [
-    "ladybug==0.22.0",
+    "ladybug==0.23.0",
     "pytz==2026.3.post1",
     "PyYAML==6.0.3"
 ]
-
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["lib*"]
