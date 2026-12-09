@@ -84,9 +84,10 @@ RUNNER="$(find "$LBUG_TEST_BUILD_DIR" -name e2e_test -type f -perm -u+x | head -
 [[ -n "$RUNNER" ]] || fail "No encontré e2e_test en $BUILD"
 
 # El checkout de Ladybug sale del CMakeCache (o de LBUG_SOURCE)
-LBUG_SOURCE="${LBUG_SOURCE:-$(grep -h '^CMAKE_HOME_DIRECTORY:INTERNAL=' \
-    "$(find "$LBUG_TEST_BUILD_DIR" -maxdepth 3 -name CMakeCache.txt | head -n 1)" | cut -d= -f2)}"
-
+CACHE="$LBUG_TEST_BUILD_DIR/CMakeCache.txt"
+if [[ -z "${LBUG_SOURCE:-}" && -f "$CACHE" ]]; then
+    LBUG_SOURCE="$(grep -h '^CMAKE_HOME_DIRECTORY:INTERNAL=' "$CACHE" | cut -d= -f2)"
+fi
 [[ -d "$LBUG_SOURCE/test" ]] || fail "Definí LBUG_SOURCE=/ruta/a/ladybug"
 
 printf '==> Checkout Ladybug: %s\n' "$LBUG_SOURCE"

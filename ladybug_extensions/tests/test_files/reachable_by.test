@@ -157,6 +157,49 @@ WHERE reachable_by(src, sink) <> reachable_by_bwd(sink, src)
 RETURN src.ID, sink.ID;
 ---- 0
 
+-CASE ReachabilityMultiConnection
+
+-INSERT_STATEMENT_BLOCK setup_reachability
+
+-CREATE_CONNECTION conn_read
+-CREATE_CONNECTION conn_write
+
+-LOG Dos conexiones leen el mismo resultado
+-STATEMENT [conn_read] MATCH (src), (sink)
+    WHERE src.ID=2 AND sink.ID=4
+    RETURN reachable_by(src, sink);
+---- 1
+True
+-STATEMENT MATCH (src), (sink)
+    WHERE src.ID=2 AND sink.ID=4
+    RETURN reachable_by(src, sink);
+---- 1
+True
+
+-LOG Aislamiento: una escritura sin commit no se ve desde otra conexión
+-STATEMENT [conn_write] BEGIN TRANSACTION;
+---- ok
+-STATEMENT [conn_write] MATCH (a {ID:1}), (b {ID:6})
+    CREATE (a)-[:REACHING_DEF]->(b);
+---- ok
+-STATEMENT [conn_write] MATCH (src), (sink)
+    WHERE src.ID=1 AND sink.ID=6
+    RETURN reachable_by(src, sink);
+---- 1
+True
+-STATEMENT [conn_read] MATCH (src), (sink)
+    WHERE src.ID=1 AND sink.ID=6
+    RETURN reachable_by(src, sink);
+---- 1
+False
+-STATEMENT [conn_write] COMMIT;
+---- ok
+-STATEMENT [conn_read] MATCH (src), (sink)
+    WHERE src.ID=1 AND sink.ID=6
+    RETURN reachable_by(src, sink);
+---- 1
+True
+
 -CASE ReachableByBinding
 
 -INSERT_STATEMENT_BLOCK setup_reachability_no_rels
