@@ -44,13 +44,6 @@ tools/
 │   │   └── test_cases.py
 │   └── tests/
 │  
-├── cpg2ladybug/
-│   ├── IPA_loader.py
-│   ├── ladybug_loader.py
-│   ├── joern_export.py
-│   ├── main.py
-│   └── neo4jcsv.py
-│  
 ├── profile_queries/
 │   ├── queries/
 │   ├── reports/
@@ -61,22 +54,6 @@ tools/
 │       └── report.py
 │   
 └── pyproject.toml
-```
-
-## `tools/cpg2ladybug`:
-
-Script que recibe un archivo `cpg.bin` extraido con `joern-parse` y lo transforma en una base de datos LadyBugDB.
-
-### 1) Crear un archivo `cpg.bin` usando `joern-parse`:
-
-```bash
-joern-pase foo.c -o cpg.bin
-```
-
-### 2) Correr el programa:
-
-```bash
-python main.py cpg.bin --joern-export-bin ruta/a/joern-export-bin
 ```
 
 ## `tools/profile_queries`:
