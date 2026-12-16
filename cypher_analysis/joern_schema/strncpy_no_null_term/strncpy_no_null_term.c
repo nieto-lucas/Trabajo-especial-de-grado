@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+int asize;
+
 // If src points to a string that is at least `asize` long,
 // then `ptr` will not be null-terminated after the `strncpy`
 // call.

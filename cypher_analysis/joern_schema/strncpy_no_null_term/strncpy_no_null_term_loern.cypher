@@ -42,6 +42,7 @@ WITH method, dstArg, sizeArg, srcArg
 WHERE
   srcArg.CODE = sizeArg.CODE AND
   reachable_by(srcArg, dstArg)
+
 // NINGUNA asignación dentro de la función donde se llama a strncpy es de
 // la forma: dst[some_size] = '\0'
 AND NOT EXISTS {
@@ -49,9 +50,9 @@ AND NOT EXISTS {
         (assign)-[:AST]->(target:CALL_NODE),
         (assign)-[:AST]->(src:LITERAL)
   WHERE
-    assign.NAME = "<operator>.assignment" AND
+    is_assignment(assign) AND
     target.ARGUMENT_INDEX = 1 AND
-    target.NAME = "<operator>.indirectIndexAccess" AND
+    is_array_access(target)  AND
     target.CODE =~ (dstArg.CODE + ".*\\[.*") AND
     src.ARGUMENT_INDEX = 2 AND
     src.CODE =~ ".*0.*"

@@ -3,6 +3,8 @@
 
 #include <stdlib.h>
 
+struct a_struct_type;
+
 void bad(a_struct_type *a_struct) {
     void *x = NULL;
     a_struct->foo = x;

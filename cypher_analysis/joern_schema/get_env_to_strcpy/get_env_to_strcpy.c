@@ -1,7 +1,8 @@
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
-static int cond;
+int cond;
 
 void bad_base_case() { /*VULNERABLE*/
     char buf[64];
@@ -34,14 +35,14 @@ void bad_ipa_getenv2() { /*VULNERABLE*/
     strcpy(buf, val);
 }
 
+void bad_ipa_strcpy(char *val, char *dst) { /*VULNERABLE*/
+    strcpy(dst, val);
+}
+
 void ipa_strcpy() {
     char buf[64];
     char *val = getenv("LANG");
     bad_ipa_strcpy(val, buf);
-}
-
-void bad_ipa_strcpy(char *val, char *dst) { /*VULNERABLE*/
-    strcpy(dst, val);
 }
 
 void ipa_strcpy_wrapper(char *val, char *dst) {

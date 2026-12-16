@@ -1,3 +1,5 @@
+int cond, cond1, cond2;
+
 int f(int x) { /*ID*/
     return x;
 }

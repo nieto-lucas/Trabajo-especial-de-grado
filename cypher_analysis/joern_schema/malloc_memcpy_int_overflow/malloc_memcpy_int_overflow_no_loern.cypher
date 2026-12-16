@@ -35,10 +35,11 @@ WHERE
 // (b) Llamada a memcpy donde llegan al primer argumento flujo desde malloc
 MATCH (sinkCall:CALL_NODE)-[:ARGUMENT]->(firstSinkArg {ARGUMENT_INDEX: 1})
 WHERE
-  sinkCall.METHOD_FULL_NAME =~ "(?i)memcpy" AND
+  sinkCall.METHOD_FULL_NAME =~ "(?i)memcpy" AND (
+  srcCall = firstSinkArg OR
   EXISTS {
     MATCH (srcCall)-[:REACHING_DEF|RET_TO_CALL|ARG_TO_PARAM* SHORTEST]->(firstSinkArg)
-  }
+  })
   // El tercer argumento de la llamada a memcpy debe ser distinto al de malloc
   AND
   NOT EXISTS {

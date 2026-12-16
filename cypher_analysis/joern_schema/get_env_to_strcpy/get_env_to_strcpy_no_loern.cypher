@@ -15,10 +15,11 @@ WHERE src.METHOD_FULL_NAME = "getenv"
 
 MATCH (sink:CALL_NODE)-[:ARGUMENT]->(sinkArg {ARGUMENT_INDEX: 2})
 WHERE
-  sink.METHOD_FULL_NAME = "strcpy" AND
+  sink.METHOD_FULL_NAME = "strcpy" AND (
+  src = sinkArg OR
   EXISTS {
     MATCH (src)-[:REACHING_DEF|RET_TO_CALL|ARG_TO_PARAM* SHORTEST]->(sinkArg)
-  }
+  })
 
 MATCH (m:METHOD)-[:CONTAINS]->(sink)
 

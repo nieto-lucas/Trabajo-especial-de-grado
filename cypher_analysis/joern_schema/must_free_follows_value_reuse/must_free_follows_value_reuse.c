@@ -3,6 +3,8 @@
 
 #include <stdlib.h>
 
+int cond, cond2;
+
 void *bad() { /*DETECTA*/
     void *x = NULL;
     if (cond)

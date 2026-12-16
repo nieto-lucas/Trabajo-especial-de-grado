@@ -44,7 +44,7 @@ WHERE
     MATCH (assign:CALL_NODE)-[:AST* SHORTEST]->(srcCall),
           (assign)-[:AST]->(target {ARGUMENT_INDEX: 1})
     WHERE
-      assign.NAME = "<operator>.assignment" AND
+      is_assignment(assign) AND
       target.CODE = firstSinkArg.CODE
   }
 

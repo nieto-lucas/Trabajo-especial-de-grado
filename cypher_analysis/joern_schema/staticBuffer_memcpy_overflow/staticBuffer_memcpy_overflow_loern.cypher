@@ -13,7 +13,7 @@ MATCH (method:METHOD)-[:CONTAINS]->(assign:CALL_NODE),
       (assign)-[:AST]->(alloc:CALL_NODE)-[:AST]->(allocSize:LITERAL),
       (assign)-[:AST]->(buf:IDENTIFIER {ARGUMENT_INDEX: 1})
 WHERE 
-  assign.METHOD_FULL_NAME = "<operator>.assignment" AND
+  is_assignment(assign) AND
   alloc.METHOD_FULL_NAME = "<operator>.alloc"
 
 // (b) Obtenemos llamadas a memcpy o strncpy para las que el tamaño accedido sea mayor
