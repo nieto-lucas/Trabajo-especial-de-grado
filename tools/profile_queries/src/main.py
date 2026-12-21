@@ -21,6 +21,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--export-dir", type=Path, default=Path("../reports"))
     parser.add_argument("--threads", type=int, 
                         default=os.process_cpu_count() or 1)
+    parser.add_argument("--from-parquet-dir", type=bool, default=False)
     
     return parser.parse_args()
 
@@ -42,7 +43,7 @@ def main() -> None:
     
     print(
         f"Threads: {args.threads}\n"
-        f"Database: {args.database}\n"
+        f"Database: {args.database}\n" 
         f"Queries: {len(queries)}\n"
         f"Warmups: {args.warmups}\n"
         f"Measures: {args.measures}"
@@ -51,7 +52,13 @@ def main() -> None:
         print(f"Extensión: {args.extension}")
     
     print()
-    with CypherEngine(args.database, args.threads, args.extension) as engine:
+    with CypherEngine(
+        args.database, 
+        args.threads,
+        args.extension, 
+        args.from_parquet_dir
+    ) as engine:
+        
         benchmarks = []
         for i, query in enumerate(queries, start=1):
             print(f"[{i}/{len(queries)}] Benchmarking {query.name} ...")

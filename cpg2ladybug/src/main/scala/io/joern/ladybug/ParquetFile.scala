@@ -4,11 +4,10 @@ import flatgraph.formats.iterableForList
 import org.apache.avro.Schema as AvroSchema
 import org.apache.avro.generic.{GenericData, GenericRecord}
 import org.apache.hadoop.conf.Configuration
-import org.apache.hadoop.fs.Path as HadoopPath
 import org.apache.parquet.avro.{AvroParquetWriter, AvroWriteSupport}
 import org.apache.parquet.hadoop.ParquetFileWriter
 import org.apache.parquet.hadoop.metadata.CompressionCodecName
-import org.apache.parquet.hadoop.util.HadoopOutputFile
+import org.apache.parquet.io.LocalOutputFile
 
 import java.nio.file.Path
 import scala.jdk.CollectionConverters.*
@@ -29,9 +28,7 @@ private class ParquetFile(path: Path, columns: Seq[Column]) extends AutoCloseabl
     conf.setBoolean(AvroWriteSupport.WRITE_OLD_LIST_STRUCTURE, false)
 
     AvroParquetWriter
-      .builder[GenericRecord](
-        HadoopOutputFile.fromPath(new HadoopPath(path.toUri), conf)
-      )
+      .builder[GenericRecord](new LocalOutputFile(path))
       .withSchema(recordSchema)
       .withDataModel(GenericData.get())
       .withConf(conf)

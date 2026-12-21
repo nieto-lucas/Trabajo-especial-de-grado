@@ -15,11 +15,17 @@ class CypherEngine:
         self, 
         database: Path, 
         threads: int, 
-        extension: Path | None = None
+        extension: Path | None = None,
+        from_parquet_dir: bool = False
     ) -> None:
-        self.db = lb.Database(str(database), max_num_threads=threads)
+        db_name = ":memory:" if from_parquet_dir else str(database)
+        self.db = lb.Database(db_name, max_num_threads=threads)
+
         try:
             self.conn = lb.Connection(self.db)
+            if from_parquet_dir:
+                self.conn.execute(f"IMPORT DATABASE '{str(database)}'")
+
             if extension is not None:
                 self.conn.execute(f"LOAD EXTENSION '{extension}'")
         

@@ -21,12 +21,9 @@ final class IpaEdges {
   import IpaEdges.*
 
   private val internalCalls = mutable.ArrayBuffer.empty[CallSite]
-  private val argumentsByCall = 
-    mutable.Map.empty[Long, mutable.ArrayBuffer[Argument]]
-  private val returnsByMethod = 
-    mutable.Map.empty[Long, mutable.ArrayBuffer[Long]]
-  private val paramsByMethodIndex = 
-    mutable.Map.empty[(Long, Int), mutable.ArrayBuffer[Long]]
+  private val argumentsByCall = new Index[Argument]
+  private val returnsByMethod = new Index[Long]
+  private val paramsByMethod = new Index[Parameter]
 
   def observe(edge: Edge): Unit = {
     val (src, dst) = (edge.src, edge.dst)
@@ -37,18 +34,15 @@ final class IpaEdges {
 
       case ("ARGUMENT", "CALL", label) =>
         intProperty(dst, "ARGUMENT_INDEX").filter(_ > 0).foreach { index =>
-          argumentsByCall.getOrElseUpdate(src.id, mutable.ArrayBuffer.empty) += 
-          Argument(dst.id, label, index)
+          argumentsByCall.add(src.id, Argument(dst.id, label, index))
         }
 
       case ("CONTAINS", "METHOD", "RETURN") =>
-        returnsByMethod.getOrElseUpdate(src.id, mutable.ArrayBuffer.empty) += 
-        dst.id
+        returnsByMethod.add(src.id, dst.id)
 
       case ("AST", "METHOD", "METHOD_PARAMETER_IN") =>
         intProperty(dst, "INDEX").foreach { index =>
-          paramsByMethodIndex.getOrElseUpdate((src.id, index), mutable.ArrayBuffer.empty) += 
-          dst.id
+          paramsByMethod.add(src.id, Parameter(dst.id, index, isVariadic(dst)))
         }
 
       case _ => ()
@@ -59,21 +53,39 @@ final class IpaEdges {
 
   private def retToCall: Iterable[IpaEdge] = for {
     CallSite(call, callee) <- internalCalls
-    ret <- returnsByMethod.getOrElse(callee, Nil)
+    ret <- returnsByMethod(callee)
   } yield IpaEdge("RET_TO_CALL", "RETURN", "CALL", ret, call)
 
   private def argToParam: Iterable[IpaEdge] = for {
     CallSite(call, callee) <- internalCalls
-    Argument(arg, label, index) <- argumentsByCall.getOrElse(call, Nil)
-    param <- paramsByMethodIndex.getOrElse((callee, index), Nil)
-  } yield IpaEdge("ARG_TO_PARAM", label, "METHOD_PARAMETER_IN", arg, param)
+    arg   <- argumentsByCall(call)
+    param <- paramsByMethod(callee) if param.accepts(arg)
+  } yield IpaEdge("ARG_TO_PARAM", arg.label, "METHOD_PARAMETER_IN", arg.id, param.id)
 }
 
 object IpaEdges {
 
+  /** Multimapa por id de nodo. Una clave ausente equivale a una secuencia vacía. */
+  private[ladybug] final class Index[A] extends (Long => collection.Seq[A]) {
+    private val values = mutable.LongMap.empty[mutable.ArrayBuffer[A]]
+
+    def add(key: Long, value: A): Unit =
+      values.getOrElseUpdate(key, mutable.ArrayBuffer.empty) += value
+
+    def apply(key: Long): collection.Seq[A] = values.getOrElse(key, Nil)
+  }
+
   private case class CallSite(call: Long, callee: Long)
 
   private case class Argument(id: Long, label: String, index: Int)
+
+  private case class Parameter(id: Long, index: Int, isVariadic: Boolean) {
+    def accepts(argument: Argument): Boolean = 
+      index == argument.index || (isVariadic && index < argument.index)
+  }
+
+  private def isVariadic(param: GNode): Boolean =
+    param.propertyOption[Boolean]("IS_VARIADIC").contains(true)
 
   private def isExternal(method: GNode): Boolean =
     method.propertyOption[Boolean]("IS_EXTERNAL").contains(true)

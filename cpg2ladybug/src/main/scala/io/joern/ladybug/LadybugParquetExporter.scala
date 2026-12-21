@@ -1,11 +1,12 @@
 package io.joern.ladybug
-
+ 
 import flatgraph.formats.{ExportResult, Exporter, writeFile}
 import flatgraph.traversal.language.*
 import flatgraph.{Edge, GNode, Schema}
-
+ 
 import java.nio.file.{Files, Path}
 import scala.collection.mutable
+import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
 /** Exporta un grafo flatgraph a un directorio listo para `IMPORT DATABASE` 
@@ -19,6 +20,7 @@ import scala.util.Using
   * extremos de cada relación, de las aristas que se recorren.
   */
 class LadybugParquetExporter extends Exporter {
+  import LadybugParquetExporter.*
 
   override def defaultFileExtension: String = "parquet"
 
@@ -31,6 +33,8 @@ class LadybugParquetExporter extends Exporter {
     Files.createDirectories(outputRootDirectory)
 
     val ladybug = new LadybugSchema(schema)
+    deletePreviousExport(outputRootDirectory)
+
     val exportedNodes = exportNodes(ladybug, nodes, outputRootDirectory)
     val exportedEdges = exportEdges(ladybug, edges, outputRootDirectory)
 
@@ -49,6 +53,14 @@ class LadybugParquetExporter extends Exporter {
       ),
     )
   }
+
+  private def deletePreviousExport(dir: Path): Unit =
+    Using.resource(Files.list(dir)) { paths => 
+      paths.iterator.asScala
+        .filter(path => ExportedFile.matches(path.getFileName.toString))
+        .toList
+        .foreach(Files.delete)
+    }
 
   private def exportNodes(
     ladybug: LadybugSchema, 
@@ -143,4 +155,11 @@ class LadybugParquetExporter extends Exporter {
   private case class ExportedNodes(count: Int, files: Seq[Path])
 
   private case class ExportedEdges(count: Int, rels: Seq[Rel], files: Seq[Path])
+}
+
+object LadybugParquetExporter {
+
+  /** Archivos que genera el export */
+  private val ExportedFile = 
+    """(schema|copy)\.cypher|(nodes|edges)_.+\.parquet""".r
 }

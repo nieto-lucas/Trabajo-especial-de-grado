@@ -16,3 +16,5 @@ tools/cpg2ladybug/.cpg_export
 uv.lock
 
 ladybug_extensions/build*/
+
+cpg2ladybug/target

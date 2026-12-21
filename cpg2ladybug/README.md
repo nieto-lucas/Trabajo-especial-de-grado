@@ -94,4 +94,4 @@ Sin embargo, esa información es accedible desde la API de flatgraph, por lo cu�
 
 ## Limitaciones:
 
-- Las bases de datos Ladybug en disco pesan mucho en comparación a los cpg de Joern. Cómo altenativa se pueden conservar almancenados los archivos parquet y por cada conexión cargar en memoria con `IMPORT DATABASE`. Sin embargo, eso genera una demora, una forma de evitarlo sería implementar los cambios necesarios para poder usar `icebug-disk` o `icebug-arrow`, ya que leen directamente desde los archivos externos sin la necesidad de cargar los datos en Ladybug.
+- Las bases de datos Ladybug en disco pesan mucho en comparación a los cpg de Joern. Cómo altenativa se pueden conservar almancenados los archivos parquet y por cada conexión cargar en memoria con `IMPORT DATABASE`, aunque esto genera una demora. Se evaluó `icebug-disk`, que lee los parquet sin cargarlos, pero LadybugDB 0.23.1 no soporta relaciones con varios pares de extremos, usa dos archivo CSR `indices_*.parquet` e `indptr_*.parquet` por relación. Para poder usar `icebug-disk` e `icebug-arrow` se necesita cambiar el esquema dejando una unica tabla para nodos, sin embargo, esto empeora la performance.
