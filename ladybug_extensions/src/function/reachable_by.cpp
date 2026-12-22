@@ -7,7 +7,9 @@
 #include <vector>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -37,9 +39,30 @@ static constexpr std::array<const char*, 3> FLOW_RELS =  {
     "REACHING_DEF", "ARG_TO_PARAM", "RET_TO_CALL"
 };
 
-using nbr_scan_state_t = std::unique_ptr<graph::NbrScanState>;
-using scan_state_map_t = 
-    std::unordered_map<table_id_t, std::vector<nbr_scan_state_t>>;
+/*
+ * Un camino válido sale de funciones hacia sus llamadores (UP) y después entra
+ * en otras (DOWN), nunca al revés. Así no entra por una llamada y sale por otra.
+ * El orden importa: una fase menor explora todo lo que explora una mayor.
+*/
+enum class Phase : uint8_t {
+    UP = 0,
+    DOWN = 1,
+    STOP = 2
+};
+
+// Efecto de una arista sobre la fase, visto en la dirección del recorrido
+enum class StepKind : uint8_t { INTRA, TO_CALLER, TO_CALLEE, LIVE_AT_EXIT };
+
+/*
+ * El tipo de paso depende solo de la relación y de las tablas que conecta, por 
+ * eso se resuelve una vez por scan state y no por arista.
+*/
+struct RelScan {
+    std::unique_ptr<graph::NbrScanState> state;
+    StepKind kind;
+};
+
+using scan_state_map_t = std::unordered_map<table_id_t, std::vector<RelScan>>;
 
 using graph_rel_info_map_t = 
     std::unordered_map<table_id_t, std::vector<graph::GraphRelInfo>>;
@@ -49,8 +72,23 @@ using graph_rel_info_map_t =
  * recorrer relaciones FWD o BWD.
 */
 struct BfsProgress {
-    internal_id_set_t seen;
-    std::deque<nodeID_t> frontier;
+    // Menor fase con la que se alcanzó cada nodo
+    internal_id_map_t<Phase> seen;
+    std::deque<std::pair<nodeID_t, Phase>> frontier;
+
+    // Un nodo se vuelve a encolar solo si se lo alcanza con una fase menor.
+    void visit(const nodeID_t& node, Phase phase) {
+        auto [it, inserted] = seen.try_emplace(node, phase);
+        if (!inserted) {
+            if (it->second <= phase) {
+                return;
+            }
+            it->second = phase;
+        }
+        if (phase != Phase::STOP) {
+            frontier.emplace_back(node, phase);
+        }
+    }
 };
 
 /* 
@@ -63,8 +101,7 @@ struct SharedSearch {
     std::atomic<bool> exhausted{false};
 
     explicit SharedSearch(nodeID_t src) {
-        progress.seen.insert(src);
-        progress.frontier.push_back(src);
+        progress.visit(src, Phase::UP);
     }
 };
 
@@ -103,6 +140,9 @@ struct ReachBindData final : public FunctionBindData {
     main::ClientContext* ctx;
     // Se arma una vez en bind, cada copia crea su OnDiskGraph a partir de él.
     graph::NativeGraphEntry graphEntry;
+    // Solo una definición que viene de RETURN es el valor devuelto
+    table_id_t methodReturnID;
+    table_id_t returnID;
     
     // Estado propio de cada copia (no se comparten entre evaluadores/hilos) 
     std::unique_ptr<graph::OnDiskGraph> graph;
@@ -124,17 +164,22 @@ struct ReachBindData final : public FunctionBindData {
         std::vector<LogicalType> params,
         main::ClientContext* ctx,
         graph::NativeGraphEntry entry,
+        table_id_t methodReturnID,
+        table_id_t returnID,
         std::shared_ptr<CacheSearch> cacheSearch = nullptr
     ):
         FunctionBindData{std::move(params), LogicalType::BOOL()},
         ctx{ctx},
         graphEntry{std::move(entry)},
+        methodReturnID{methodReturnID},
+        returnID{returnID},
         cacheSearch{cacheSearch ? std::move(cacheSearch)
                                : std::make_shared<CacheSearch>()} {}
 
     std::unique_ptr<FunctionBindData> copy() const override {
         return std::make_unique<ReachBindData>(
-            LogicalType::copy(paramTypes), ctx, graphEntry.copy(), cacheSearch
+            LogicalType::copy(paramTypes), ctx, graphEntry.copy(), 
+            methodReturnID, returnID, cacheSearch
         );
     }
 
@@ -186,6 +231,45 @@ struct ReachBindData final : public FunctionBindData {
         }
     }
 
+    StepKind kindOf(const graph::GraphRelInfo& info, bool backward) const {
+        const auto& rel = info.relGroupEntry->getName();
+        if (rel == "ARG_TO_PARAM") {
+            return backward ? StepKind::TO_CALLER : StepKind::TO_CALLEE;
+        }
+        if (rel == "RET_TO_CALL") {
+            return backward ? StepKind::TO_CALLEE : StepKind::TO_CALLER;
+        }
+        // REACHING_DEF: a METHOD_RETURN llega toda definición viva al salir
+        const bool isLiveAtExit = 
+            info.dstTableID == methodReturnID && info.srcTableID != returnID;
+        return isLiveAtExit ? StepKind::LIVE_AT_EXIT : StepKind::INTRA;
+    }
+
+    /*
+     * Fase después de un paso, o nullopt si no se puede dar desde `phase`.
+     * LIVE_AT_EXIT no es el valor devuelto: hacia adelante es un resultado que
+     * no sale a los llamadores, hacia atrás solo vale si METHOD_RETURN es el 
+     * nodo inicial, el único que está en UP.
+    */
+    static std::optional<Phase> nextPhase(Phase phase, StepKind kind, bool backward) {
+        switch (kind) {
+        case StepKind::TO_CALLEE:
+            return Phase::DOWN;
+
+        case StepKind::TO_CALLER:
+            return phase == Phase::UP ? std::optional{phase} : std::nullopt;
+        
+        case StepKind::LIVE_AT_EXIT:
+            if (!backward) {
+                return Phase::STOP;
+            }
+            return phase == Phase::UP ? std::optional{phase} : std::nullopt;
+        
+        default:
+            return phase;
+        }
+    }
+
     // Scan states para cada tabla en la dirección solicitada.
     auto& statesFor(table_id_t tableID, bool backward) {
         auto& stateCache = backward ? bwdScanStates : fwdScanStates;
@@ -214,7 +298,7 @@ struct ReachBindData final : public FunctionBindData {
                 nbrTableID,
                 std::vector<std::string>{}
             );
-            states.push_back(std::move(state));
+            states.push_back({std::move(state), kindOf(info, backward)});
         }
         return states;
     }
@@ -257,19 +341,21 @@ struct ReachBindData final : public FunctionBindData {
         }
 
         while (!frontier.empty()) {
-            auto node = frontier.front();
+            const auto [node, phase] = frontier.front();
             frontier.pop_front();
 
-            for (auto& scanState : statesFor(node.tableID, backward)) {
+            for (auto& [scanState, kind] : statesFor(node.tableID, backward)) {
+                const auto next = nextPhase(phase, kind, backward);
+                if (!next) {
+                    continue;
+                }
                 auto edges = backward
                     ? graph->scanBwd(node, *scanState)
                     : graph->scanFwd(node, *scanState);
 
                 for (auto chunk : edges) {
                     chunk.forEach([&](auto nbrs, auto /*props*/, auto i) {
-                        if (seen.insert(nbrs[i]).second) {
-                            frontier.push_back(nbrs[i]);
-                        }
+                        search.progress.visit(nbrs[i], *next);
                     });
                 }
             }
@@ -379,13 +465,26 @@ static std::unique_ptr<FunctionBindData> bindFunc(
         );
     }
 
+    auto nodeTableID = [&](const char* name) {
+        if (!catalog->containsTable(tx, name)) {
+            throw BinderException(
+                std::string{"reachable_by. No existe la tabla de nodos "} + name
+            );
+        }
+        return catalog->getTableCatalogEntry(tx, name)->getTableID();
+    };
+
     std::vector<LogicalType> params;
     for (auto& arg: input.arguments) {
         params.push_back(arg->getDataType().copy());
     }
 
     return std::make_unique<ReachBindData>(
-        std::move(params), ctx, graph::NativeGraphEntry(nodes, rels)
+        std::move(params), 
+        ctx, 
+        graph::NativeGraphEntry(nodes, rels),
+        nodeTableID("METHOD_RETURN"), 
+        nodeTableID("RETURN")
     );
 }
 
